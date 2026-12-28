@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { forbidden, notFound, redirect } from "next/navigation";
 import mammoth from "mammoth";
 import { marked } from "marked";
-import sanitizeHtml from "sanitize-html";
+import { cleanContent, maxHtmlLength } from "@/lib/content";
 import { getCurrentUser } from "@/lib/auth";
-import { canEditDocument } from "@/lib/documents";
+import { editableBy, writeContent } from "@/lib/documents";
 import { prisma } from "@/lib/prisma";
 import {
   isShareRole,
@@ -17,37 +17,6 @@ import {
 
 const maxUploadBytes = 2 * 1024 * 1024;
 const supportedExtensions = new Set([".txt", ".md", ".docx"]);
-const importedHtmlOptions = {
-  allowedTags: [
-    "a",
-    "b",
-    "blockquote",
-    "br",
-    "code",
-    "del",
-    "em",
-    "h1",
-    "h2",
-    "h3",
-    "hr",
-    "i",
-    "li",
-    "ol",
-    "p",
-    "pre",
-    "s",
-    "strike",
-    "strong",
-    "u",
-    "ul",
-  ],
-  allowedAttributes: {
-    a: ["href", "title", "target", "rel"],
-  },
-  allowedSchemes: ["http", "https", "mailto"],
-  allowProtocolRelative: false,
-};
-
 export type UploadDocumentState = {
   error: string | null;
 };
@@ -94,7 +63,7 @@ async function convertUploadedFile(file: File, extension: string) {
     html = result.value;
   }
 
-  return sanitizeHtml(html, importedHtmlOptions);
+  return cleanContent(html);
 }
 
 export async function createDocument(
@@ -151,9 +120,12 @@ export async function uploadDocument(
 
   let contentHtml: string;
   try {
-    contentHtml = await convertUploadedFile(uploadedFile, extension);
-  } catch (error) {
-    console.error("Failed to convert uploaded document", error);
+    const converted = await convertUploadedFile(uploadedFile, extension);
+    if (converted === null) {
+      return { error: "Converted document exceeds the 500,000 character editor limit." };
+    }
+    contentHtml = converted;
+  } catch {
     return {
       error: "We couldn't read that file. Check its format and try again.",
     };
@@ -196,14 +168,11 @@ export async function renameDocument(
   if (parsedTitle.title === null) {
     return { error: parsedTitle.error };
   }
-  if (!(await canEditDocument(documentId, user.id))) {
-    forbidden();
-  }
-
-  await prisma.document.update({
-    where: { id: documentId },
+  const result = await prisma.document.updateMany({
+    where: editableBy(documentId, user.id),
     data: { title: parsedTitle.title },
   });
+  if (!result.count) forbidden();
 
   revalidatePath("/");
   revalidatePath(`/documents/${documentId}`);
@@ -308,25 +277,14 @@ export async function deleteDocument(formData: FormData) {
   revalidatePath(`/documents/${document.id}`);
 }
 
-export async function saveDocument(documentId: string, contentHtml: string) {
+export async function saveDocument(documentId: string, html: string, expected: string) {
   const user = await getCurrentUser();
-  if (!user) {
-    throw new Error("You must be signed in to save this document.");
+  if (!user) return { status: "denied" } as const;
+  if (typeof documentId !== "string" || !documentId ||
+      typeof expected !== "string" || typeof html !== "string") {
+    throw new Error("Invalid save request.");
   }
-  if (
-    typeof documentId !== "string" ||
-    documentId.length === 0 ||
-    typeof contentHtml !== "string" ||
-    contentHtml.length > 500_000
-  ) {
-    throw new Error("The document content is invalid or too large to save.");
-  }
-  if (!(await canEditDocument(documentId, user.id))) {
-    forbidden();
-  }
-
-  await prisma.document.update({
-    where: { id: documentId },
-    data: { contentHtml },
-  });
+  const content = html.length <= maxHtmlLength ? cleanContent(html) : null;
+  if (content === null) return { status: "oversize" } as const;
+  return writeContent(prisma, documentId, user.id, expected, content);
 }

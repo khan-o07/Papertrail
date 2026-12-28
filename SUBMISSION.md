@@ -23,6 +23,6 @@
 
 - `README.md` — setup, run commands, demo accounts, and test instructions.
 - `ARCHITECTURE.md` — priorities, tradeoffs, and intentionally omitted scope.
-- `vercel.json` — Vercel build command that runs database migration and seeding.
+- `vercel.json` — Vercel build command that runs database migrations without seeding.
 - `docker-compose.yml`, `.env.example` — local PostgreSQL configuration.
 - `next.config.ts`, `package.json`, `package-lock.json` — Next.js settings and scripts/dependencies.

@@ -22,18 +22,27 @@ jobs:
       DIRECT_URL: postgresql://postgres:local_ci@localhost:5432/papertrail_test
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Inspect installed framework guidance
-        run: find node_modules/next/dist/docs -name '*updating-data*' -o -name '*cookies*' | xargs -r cat
       - run: npm run db:generate
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run lint
       - run: npm test
+        env:
+          PAPERTRAIL_DB_TESTS: "true"
       - run: npm run build
       - run: npx tsc --noEmit
+
+      - name: Verify hosted demo is disabled by default
+        run: |
+          npm start -- --hostname 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/login > "$RUNNER_TEMP/login.html"
+          grep -q 'Demo sign-in is disabled' "$RUNNER_TEMP/login.html"
+          ! grep -q 'alice@test.com' "$RUNNER_TEMP/login.html"

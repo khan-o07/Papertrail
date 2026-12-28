@@ -4,16 +4,17 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 
-const userCookie = "papertrail-user";
+import { demoEmails, demoEnabled, userCookie } from "@/lib/demo";
 
 export async function login(formData: FormData) {
+  if (!demoEnabled()) redirect("/login");
   const userId = formData.get("userId");
   if (typeof userId !== "string" || userId.length === 0) {
     throw new Error("Choose a user to sign in.");
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
+  const user = await prisma.user.findFirst({
+    where: { id: userId, email: { in: demoEmails } },
     select: { id: true },
   });
 
