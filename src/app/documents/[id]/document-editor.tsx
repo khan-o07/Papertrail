@@ -9,17 +9,54 @@ type DocumentEditorProps = {
   canEdit: boolean;
   contentHtml: string;
   documentId: string;
+  initialRevision: string;
 };
 
-type SaveState = "saved" | "saving" | "error";
+const saveMessages = {
+  saved: "Saved",
+  saving: "Saving…",
+  error: "Save failed. Retry or copy your changes before leaving.",
+  conflict: "Another edit was saved. Copy your changes before reloading.",
+  denied: "Edit access lost. Copy your changes before leaving.",
+  oversize: "Document too large. Shorten it to resume saving.",
+};
+type SaveState = keyof typeof saveMessages;
 
 export default function DocumentEditor({
   canEdit,
   contentHtml,
   documentId,
+  initialRevision,
 }: DocumentEditorProps) {
   const [saveState, setSaveState] = useState<SaveState>("saved");
+  const revision = useRef(initialRevision);
+  const pending = useRef<string | null>(null);
+  const writing = useRef(false);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  async function flush() {
+    if (writing.current || pending.current === null) return;
+    writing.current = true;
+    setSaveState("saving");
+    try {
+      while (pending.current !== null) {
+        const html: string = pending.current;
+        const result = await saveDocument(documentId, html, revision.current);
+        if (result.status !== "saved") {
+          setSaveState(result.status);
+          return;
+        }
+        revision.current = result.revision;
+        if (pending.current === html) pending.current = null;
+      }
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    } finally {
+      writing.current = false;
+    }
+  }
+
   const editor = useEditor({
     extensions: [StarterKit],
     content: contentHtml,
@@ -35,32 +72,38 @@ export default function DocumentEditor({
         clearTimeout(timeout.current);
       }
 
-      const updatedHtml = currentEditor.getHTML();
-      timeout.current = setTimeout(async () => {
-        try {
-          await saveDocument(documentId, updatedHtml);
-          setSaveState("saved");
-        } catch {
-          setSaveState("error");
-        }
-      }, 700);
+      pending.current = currentEditor.getHTML();
+      timeout.current = setTimeout(flush, 700);
     },
   });
 
   useEffect(() => {
     if (editor) {
-      editor.setEditable(canEdit);
+      editor.setEditable(canEdit, false);
     }
   }, [canEdit, editor]);
 
-  useEffect(
-    () => () => {
-      if (timeout.current) {
-        clearTimeout(timeout.current);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (pending.current !== null) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      if (timeout.current) clearTimeout(timeout.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const back = document.querySelector<HTMLAnchorElement>(".back-link");
+    const confirmLeave = (event: MouseEvent) => {
+      if (pending.current !== null && !window.confirm("Discard unsaved changes?")) {
+        event.preventDefault();
       }
-    },
-    [],
-  );
+    };
+    back?.addEventListener("click", confirmLeave);
+    return () => back?.removeEventListener("click", confirmLeave);
+  }, []);
 
   if (!editor) {
     return <div className="editor-paper" aria-busy="true" />;
@@ -172,14 +215,13 @@ export default function DocumentEditor({
           {canEdit ? (
             <span
               className="save-status"
-              data-state={saveState === "error" ? "error" : "saved"}
+              data-state={saveState === "saving" || saveState === "saved" ? saveState : "error"}
               aria-live="polite"
             >
-              {saveState === "saving"
-                ? "Saving…"
-                : saveState === "error"
-                  ? "Save failed. Keep this page open and try again."
-                  : "Saved"}
+              {saveMessages[saveState]}
+              {saveState === "error" && (
+                <button type="button" onClick={flush}>Retry</button>
+              )}
             </span>
           ) : (
             <span className="read-only-note">You have view-only access.</span>

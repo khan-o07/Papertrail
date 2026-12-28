@@ -1,3 +1,4 @@
+import { revision } from "@/lib/documents";
 import Link from "next/link";
 import { forbidden, notFound, redirect } from "next/navigation";
 import { canEditAccess, getDocumentAccess } from "@/lib/access";
@@ -59,6 +60,8 @@ export default async function DocumentPage({
       </header>
       <section className="editor-workspace">
         <DocumentEditor
+          key={document.id}
+          initialRevision={revision(document.contentHtml)}
           canEdit={canEdit}
           contentHtml={document.contentHtml}
           documentId={document.id}
