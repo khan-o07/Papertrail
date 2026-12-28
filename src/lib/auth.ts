@@ -11,7 +11,7 @@ export async function getCurrentUser() {
     return null;
   }
 
-  return prisma.user.findUnique({
+  return prisma.user.findFirst({
     where: { id: userId, email: { in: demoEmails } },
     select: { id: true, name: true, email: true },
   });
