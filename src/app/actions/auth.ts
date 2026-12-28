@@ -13,7 +13,7 @@ export async function login(formData: FormData) {
     throw new Error("Choose a user to sign in.");
   }
 
-  const user = await prisma.user.findUnique({
+  const user = await prisma.user.findFirst({
     where: { id: userId, email: { in: demoEmails } },
     select: { id: true },
   });
