@@ -1,3 +1,4 @@
+import { demoEmails, demoEnabled } from "@/lib/demo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { login } from "@/app/actions/auth";
@@ -5,12 +6,23 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export default async function LoginPage() {
+  if (!demoEnabled()) {
+    return (
+      <main className="login-wrap">
+        <section className="login-card">
+          <h1>Demo sign-in is disabled</h1>
+          <p>Ask the workspace administrator for access to a demo environment.</p>
+        </section>
+      </main>
+    );
+  }
   const currentUser = await getCurrentUser();
   if (currentUser) {
     redirect("/");
   }
 
   const users = await prisma.user.findMany({
+    where: { email: { in: demoEmails } },
     orderBy: { email: "asc" },
     select: { id: true, name: true, email: true },
   });
